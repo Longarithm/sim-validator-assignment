@@ -2,6 +2,7 @@ use crate::config::Config;
 use crate::partial_seat::PartialSeat;
 use crate::seat::Seat;
 use num_rational::Ratio;
+use num_traits::ToPrimitive;
 
 #[derive(Debug, Default)]
 pub struct Shard<'seats> {
@@ -50,7 +51,7 @@ impl<'seats> Shard<'seats> {
         Ok(shard)
     }
 
-    pub fn is_corrupted(&self, config: &Config) -> bool {
-        Ratio::new(self.malicious_stake, self.stake) > config.max_malicious_stake_per_shard
+    pub fn corruption_ratio(&self) -> f64 {
+        Ratio::new(self.malicious_stake, self.stake).to_f64().unwrap()
     }
 }

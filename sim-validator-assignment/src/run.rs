@@ -9,7 +9,7 @@ use crate::validator::{
 use num_rational::Ratio;
 use num_traits::ToPrimitive;
 
-pub fn run(config: &Config) -> anyhow::Result<()> {
+pub fn run(config: &Config) -> anyhow::Result<(f64, f64)> {
     let raw_validator_data = match &config.validator_data {
         Some(file_path) => read_validator_data(file_path.as_path())?,
         None => mock_validator_data(),
@@ -40,7 +40,9 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
         )
     }
 
-    let mut num_corrupted_shards = 0;
+    let mut total_corrupted_shards = 0;
+    let mut max_corruption_ratio = 0.0;
+    let total_shards = config.num_blocks * u64::from(config.num_shards);
 
     for block_height in 0..config.num_blocks {
         let mut seats = new_ordered_seats(&validators);
@@ -62,8 +64,15 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
                 shuffled_partial_seats.get_partial_seats(),
             )?;
             let shard = Shard::new(config, shard_seats, shard_partial_seats)?;
-            if shard.is_corrupted(config) {
-                num_corrupted_shards += 1;
+            let corruption_ratio = shard.corruption_ratio();
+            
+            // Track maximum corruption ratio across all shards
+            if corruption_ratio > max_corruption_ratio {
+                max_corruption_ratio = corruption_ratio;
+            }
+            
+            if corruption_ratio > config.max_malicious_stake_per_shard.to_f64().unwrap() {
+                total_corrupted_shards += 1;
             }
         }
 
@@ -71,16 +80,24 @@ pub fn run(config: &Config) -> anyhow::Result<()> {
             log_heartbeat(
                 block_height,
                 block_height * u64::from(config.num_shards),
-                num_corrupted_shards,
+                total_corrupted_shards,
+                max_corruption_ratio,
             );
         }
     }
 
+    let final_corruption_ratio = total_corrupted_shards as f64 / total_shards as f64;
+
     println!(
         "Simulated {} blocks with {} shards each. The number of corrupted shards out of total shards is {} / {}",
-        config.num_blocks, config.num_shards, num_corrupted_shards, config.num_blocks * u64::from(config.num_shards)
+        config.num_blocks, config.num_shards, total_corrupted_shards, total_shards
     );
-    Ok(())
+    println!(
+        "Final corruption ratio: {:.5}, Maximum individual shard corruption ratio: {:.5}",
+        final_corruption_ratio, max_corruption_ratio
+    );
+    
+    Ok((final_corruption_ratio, max_corruption_ratio))
 }
 
 fn mock_validator_data() -> Vec<RawValidatorData> {
@@ -91,6 +108,14 @@ fn mock_validator_data() -> Vec<RawValidatorData> {
     crate::mocks::new_validators(num_validators, 1, num_validators / 3)
 }
 
-fn log_heartbeat(block_height: u64, num_simulated_shards: u64, num_corrupted_shards: u64) {
-    println!("heartbeat(block_height: {block_height}): {num_corrupted_shards} / {num_simulated_shards} shards corrupted");
+fn log_heartbeat(
+    block_height: u64, 
+    num_simulated_shards: u64, 
+    num_corrupted_shards: u64,
+    max_corruption_ratio: f64,
+) {
+    println!(
+        "heartbeat(block_height: {block_height}): {num_corrupted_shards} / {num_simulated_shards} shards corrupted, max ratio: {:.5}",
+        max_corruption_ratio
+    );
 }

@@ -37,7 +37,11 @@ enum Command {
 fn main() -> anyhow::Result<()> {
     let args = Cli::parse();
     match args.command {
-        Command::Run(config) => run(&config),
+        Command::Run(config) => {
+            let (final_ratio, max_ratio) = run(&config)?;
+            println!("Simulation completed. Final corruption ratio: {:.5}, Maximum corruption ratio: {:.5}", final_ratio, max_ratio);
+            Ok(())
+        },
         Command::Download(dl_config) => download(&dl_config),
         Command::SeatStats(ss_config) => print_seat_stats(&ss_config),
     }
